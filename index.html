@@ -1,0 +1,1897 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="WOD CLOCK" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0d0f12" />
+  <title>CrossFit Timer v2.11</title>
+  <script>
+    (function setupAppleTouchIcons() {
+      function createIconDataUrl(size) {
+        const svg = `
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="${size}" height="${size}">
+            <defs>
+              <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#141920" />
+                <stop offset="100%" stop-color="#090b0e" />
+              </linearGradient>
+              <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#34d399" />
+                <stop offset="100%" stop-color="#10b981" />
+              </linearGradient>
+            </defs>
+            <rect width="180" height="180" fill="url(#bgGrad)" />
+            <circle cx="90" cy="90" r="64" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="10" />
+            <path d="M 90 26 A 64 64 0 1 1 28.4 109.8" fill="none" stroke="url(#ringGrad)" stroke-width="10" stroke-linecap="round" />
+            <circle cx="90" cy="26" r="6" fill="#f59e0b" />
+            <text x="90" y="88" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', sans-serif" font-size="36" font-weight="900" letter-spacing="2">WOD</text>
+            <rect x="54" y="102" width="72" height="5" rx="2.5" fill="#10b981" />
+            <text x="90" y="126" text-anchor="middle" fill="#9aa4b2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif" font-size="16" font-weight="800" letter-spacing="3">CLOCK</text>
+          </svg>
+        `.trim();
+
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const img = new Image();
+        const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+
+        return new Promise(resolve => {
+          img.onload = () => {
+            ctx.drawImage(img, 0, 0, size, size);
+            URL.revokeObjectURL(url);
+            resolve(canvas.toDataURL('image/png'));
+          };
+          img.onerror = () => {
+            URL.revokeObjectURL(url);
+            resolve('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg));
+          };
+          img.src = url;
+        });
+      }
+
+      const targets = [
+        { sizes: '180x180', px: 180 },
+        { sizes: '167x167', px: 167 },
+        { sizes: '152x152', px: 152 }
+      ];
+
+      targets.forEach(t => {
+        const link = document.createElement('link');
+        link.rel = 'apple-touch-icon';
+        link.sizes = t.sizes;
+        document.head.appendChild(link);
+
+        createIconDataUrl(t.px).then(dataUrl => {
+          link.href = dataUrl;
+        });
+      });
+    })();
+  </script>
+  <style>
+    :root {
+      --bg-dark: #0d0f12;
+      --bg-card: #181c22;
+      --bg-input: #101318;
+      --text-main: #ffffff;
+      --text-muted: #9aa4b2;
+      --color-prep: #f59e0b;   /* 준비: 노랑 */
+      --color-work: #10b981;   /* 운동: 초록 */
+      --color-rest: #ef4444;   /* 휴식: 빨강 */
+      --color-done: #3b82f6;   /* 종료: 파랑 */
+      --border: #2a303c;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      transition: background-color 0.2s ease;
+    }
+
+    .flash-overlay {
+      position: fixed;
+      inset: 0;
+      background: #ffffff;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 999;
+      transition: opacity 0.2s ease-out;
+    }
+    .flash-overlay.active {
+      opacity: 0.45;
+      transition: none;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      z-index: 10;
+    }
+    header h1 {
+      font-size: 1.1rem;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+    }
+    .icon-btn {
+      background: var(--bg-card);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* ================= 설정 화면 ================= */
+    #setup-screen {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 16px 20px 28px;
+      max-width: 680px;
+      width: 100%;
+      margin: 0 auto;
+      gap: 18px;
+    }
+
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 4px;
+      background: var(--bg-card);
+      padding: 6px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+    .mode-tab {
+      background: transparent;
+      color: var(--text-muted);
+      border: none;
+      padding: 11px 2px;
+      border-radius: 8px;
+      font-size: 0.75rem;
+      font-weight: 800;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .mode-tab.active {
+      background: var(--color-work);
+      color: #051b11;
+    }
+
+    .config-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .mode-desc {
+      font-size: 0.9rem;
+      color: var(--text-muted);
+      line-height: 1.45;
+    }
+
+    .sub-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      background: var(--bg-input);
+      padding: 5px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+    .sub-tab {
+      padding: 11px 8px;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.92rem;
+      font-weight: 800;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .sub-tab.active {
+      background: var(--color-done);
+      color: #ffffff;
+    }
+
+    .input-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 14px;
+    }
+
+    .input-group {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .input-group label {
+      font-size: 0.85rem;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .num-input-box {
+      display: flex;
+      align-items: center;
+      background: var(--bg-input);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 6px 12px;
+      gap: 6px;
+    }
+    .num-input-box:focus-within {
+      border-color: var(--color-work);
+    }
+    .num-input {
+      width: 100%;
+      background: transparent;
+      border: none;
+      color: var(--text-main);
+      font-size: 1.35rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      outline: none;
+      padding: 5px 0;
+    }
+    .num-input::-webkit-outer-spin-button,
+    .num-input::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    .num-input[type=number] {
+      -moz-appearance: textfield;
+    }
+    .unit-label {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    /* 커스텀 블록 빌더 */
+    .custom-top-row {
+      display: grid;
+      grid-template-columns: 1fr;
+    }
+    .custom-blocks-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .custom-block-card {
+      background: rgba(13, 15, 18, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .block-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .block-order-badge {
+      font-size: 0.85rem;
+      font-weight: 800;
+      color: var(--color-work);
+      white-space: nowrap;
+    }
+    .block-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .small-btn {
+      background: var(--bg-card);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .small-btn.danger {
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+    .block-fields {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .add-block-btn {
+      width: 100%;
+      padding: 13px;
+      border-radius: 12px;
+      border: 1px dashed rgba(16, 185, 129, 0.55);
+      background: rgba(16, 185, 129, 0.08);
+      color: #6ee7b7;
+      font-size: 0.95rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
+    .start-btn {
+      margin-top: auto;
+      width: 100%;
+      padding: 20px;
+      border-radius: 16px;
+      border: none;
+      background: var(--color-work);
+      color: #041d13;
+      font-size: 1.35rem;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(16, 185, 129, 0.25);
+    }
+    .start-btn:active {
+      transform: scale(0.99);
+    }
+
+    /* ================= 타이머 실행 화면 ================= */
+    #timer-screen {
+      display: none;
+      flex: 1;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 16px 20px 24px;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body.state-prep { background-color: #1f1907; }
+    body.state-work { background-color: #061e16; }
+    body.state-rest { background-color: #240b0b; }
+    body.state-done { background-color: #0a182e; }
+
+    .status-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .phase-badge {
+      font-size: 1.35rem;
+      font-weight: 900;
+      padding: 6px 16px;
+      border-radius: 999px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .state-prep .phase-badge { background: var(--color-prep); color: #1c1200; }
+    .state-work .phase-badge { background: var(--color-work); color: #031c12; }
+    .state-rest .phase-badge { background: var(--color-rest); color: #ffffff; }
+    .state-done .phase-badge { background: var(--color-done); color: #ffffff; }
+
+    .round-indicator {
+      font-size: 1.15rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-main);
+      text-align: right;
+    }
+
+    .clock-zone {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      border-radius: 24px;
+      margin: 12px 0;
+      padding: 12px;
+    }
+    .main-time {
+      font-size: clamp(4.8rem, 21vw, 14rem);
+      font-weight: 900;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.03em;
+    }
+    .state-prep .main-time { color: var(--color-prep); }
+    .state-work .main-time { color: var(--color-work); }
+    .state-rest .main-time { color: var(--color-rest); }
+    .state-done .main-time { color: var(--color-done); }
+
+    /* BPM 좌우 왕복 막대기 */
+    .bpm-pendulum-wrap {
+      display: none;
+      width: 100%;
+      max-width: 560px;
+      margin-top: 24px;
+      padding: 10px 0;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .bpm-pendulum-wrap.visible {
+      display: flex;
+    }
+    .bpm-track {
+      position: relative;
+      width: 100%;
+      height: 22px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+    .bpm-bar {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      left: 50%;
+      width: 28%;
+      transform: translateX(-50%);
+      border-radius: 999px;
+      background: var(--color-work);
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.55);
+      will-change: left;
+    }
+    .bpm-endpoints {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      padding: 0 4px;
+    }
+
+    .sub-info {
+      margin-top: 14px;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    .last-lap-banner {
+      margin-top: 10px;
+      font-size: 1.05rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: #fde68a;
+      background: rgba(255, 255, 255, 0.06);
+      padding: 6px 14px;
+      border-radius: 999px;
+    }
+
+    .tap-hint {
+      margin-top: 14px;
+      padding: 10px 20px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      font-size: 1rem;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    /* AMRAP 라운드 랩타임 누적 패널 */
+    .amrap-laps-panel {
+      display: none;
+      width: 100%;
+      max-width: 560px;
+      margin-top: 14px;
+      background: rgba(13, 15, 18, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 14px;
+      padding: 12px 14px;
+      max-height: 140px;
+      overflow-y: auto;
+      gap: 6px;
+      flex-direction: column;
+    }
+    .amrap-laps-panel.visible {
+      display: flex;
+    }
+    .lap-chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .lap-chip {
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: #f1f5f9;
+    }
+    .lap-chip.latest {
+      background: rgba(16, 185, 129, 0.25);
+      border: 1px solid rgba(16, 185, 129, 0.55);
+      color: #6ee7b7;
+    }
+
+    /* 1:1 Rest 종료 요약 카드 (총 / A / B) */
+    .ratio-summary {
+      display: none;
+      width: 100%;
+      max-width: 560px;
+      margin-top: 20px;
+      background: rgba(13, 15, 18, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 16px;
+      padding: 18px;
+      gap: 14px;
+      flex-direction: column;
+    }
+    .ratio-summary.visible {
+      display: flex;
+    }
+    .summary-totals {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      text-align: center;
+    }
+    .summary-box {
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 12px;
+      padding: 12px 8px;
+    }
+    .summary-box .s-label {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .summary-box .s-val {
+      font-size: 1.35rem;
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+    }
+    .s-val.total-c { color: var(--color-done); }
+    .s-val.a-c     { color: var(--color-work); }
+    .s-val.b-c     { color: var(--color-rest); }
+
+    .round-logs {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 160px;
+      overflow-y: auto;
+      font-size: 0.9rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .round-log-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      color: #e2e8f0;
+    }
+
+    /* 하단 컨트롤 바 */
+    .controls-bar {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 12px;
+      max-width: 700px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .controls-bar.has-finish {
+      grid-template-columns: 1.3fr 1.6fr 1.1fr;
+    }
+    .ctrl-btn {
+      padding: 20px 10px;
+      border-radius: 16px;
+      border: none;
+      font-size: 1.15rem;
+      font-weight: 800;
+      cursor: pointer;
+      position: relative;
+      overflow: hidden;
+    }
+    #pause-btn {
+      background: #ffffff;
+      color: #0d0f12;
+    }
+    #finish-early-btn {
+      display: none;
+      background: var(--color-done);
+      color: #ffffff;
+    }
+    .controls-bar.has-finish #finish-early-btn {
+      display: block;
+    }
+    #reset-btn {
+      background: var(--bg-card);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+    }
+    #reset-progress {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 0%;
+      background: rgba(239, 68, 68, 0.45);
+      pointer-events: none;
+    }
+    #reset-btn span {
+      position: relative;
+      z-index: 1;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="flash" class="flash-overlay"></div>
+
+  <header>
+    <h1>WOD CLOCK</h1>
+    <div style="display:flex; gap:8px;">
+      <button id="sound-toggle" class="icon-btn">소리: ON</button>
+      <button id="fullscreen-btn" class="icon-btn">전체화면</button>
+    </div>
+  </header>
+
+  <!-- 1. 설정 화면 -->
+  <main id="setup-screen">
+    <div class="mode-tabs">
+      <button class="mode-tab active" data-mode="AMRAP">AMRAP</button>
+      <button class="mode-tab" data-mode="EMOM">EMOM</button>
+      <button class="mode-tab" data-mode="FORTIME">For Time</button>
+      <button class="mode-tab" data-mode="ONOFF">On&amp;Off</button>
+      <button class="mode-tab" data-mode="RATIO">1:1 Rest</button>
+      <button class="mode-tab" data-mode="CUSTOM">CUSTOM</button>
+      <button class="mode-tab" data-mode="BPM">BPM</button>
+    </div>
+
+    <div class="config-card">
+      <div id="ratio-subtype-tabs" class="sub-tabs hidden">
+        <button type="button" class="sub-tab active" data-subtype="ROUND">라운드 모드</button>
+        <button type="button" class="sub-tab" data-subtype="FORTIME">For Time 모드</button>
+      </div>
+      <p id="mode-description" class="mode-desc"></p>
+      <div id="dynamic-inputs"></div>
+    </div>
+
+    <button id="start-workout-btn" class="start-btn">운동 시작 (10초 준비)</button>
+  </main>
+
+  <!-- 2. 타이머 실행 화면 -->
+  <section id="timer-screen">
+    <div class="status-header">
+      <div id="phase-badge" class="phase-badge">READY</div>
+      <div id="round-indicator" class="round-indicator"></div>
+    </div>
+
+    <div id="clock-zone" class="clock-zone">
+      <div id="main-time" class="main-time">00:10</div>
+
+      <!-- BPM 좌우 왕복 막대기 -->
+      <div id="bpm-pendulum-wrap" class="bpm-pendulum-wrap">
+        <div class="bpm-track">
+          <div id="bpm-bar" class="bpm-bar"></div>
+        </div>
+        <div class="bpm-endpoints">
+          <span>◀ BEAT</span>
+          <span>BEAT ▶</span>
+        </div>
+      </div>
+
+      <div id="sub-info" class="sub-info">10초 후 시작합니다</div>
+      <div id="last-lap-banner" class="last-lap-banner hidden"></div>
+      <div id="tap-hint" class="tap-hint hidden"></div>
+
+      <!-- AMRAP 라운드별 걸린 시간 기록 -->
+      <div id="amrap-laps-panel" class="amrap-laps-panel">
+        <div id="amrap-lap-chips" class="lap-chip-list"></div>
+      </div>
+
+      <!-- 1:1 Rest 종료 요약 (총 걸린 시간 / A / B) -->
+      <div id="ratio-summary" class="ratio-summary">
+        <div class="summary-totals">
+          <div class="summary-box">
+            <div class="s-label">총 걸린 시간</div>
+            <div id="sum-total" class="s-val total-c">00:00</div>
+          </div>
+          <div class="summary-box">
+            <div class="s-label">A (운동 합계)</div>
+            <div id="sum-a" class="s-val a-c">00:00</div>
+          </div>
+          <div class="summary-box">
+            <div class="s-label">B (휴식 합계)</div>
+            <div id="sum-b" class="s-val b-c">00:00</div>
+          </div>
+        </div>
+        <div id="ratio-round-logs" class="round-logs"></div>
+      </div>
+    </div>
+
+    <div id="controls-bar" class="controls-bar">
+      <button id="pause-btn" class="ctrl-btn">일시정지</button>
+      <button id="finish-early-btn" class="ctrl-btn">운동 완료</button>
+      <button id="reset-btn" class="ctrl-btn">
+        <div id="reset-progress"></div>
+        <span>리셋 (길게)</span>
+      </button>
+    </div>
+  </section>
+
+  <script>
+    /* ================= 1. 크로스핏 타이머 사운드 & 음성 안내 엔진 ================= */
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.masterGain = null;
+        this.compressor = null;
+        this.enabled = true;
+        this.hasSpeech = typeof window !== 'undefined' && 'speechSynthesis' in window;
+      }
+
+      unlock() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AudioCtx();
+
+          this.compressor = this.ctx.createDynamicsCompressor();
+          this.compressor.threshold.setValueAtTime(-12, this.ctx.currentTime);
+          this.compressor.knee.setValueAtTime(12, this.ctx.currentTime);
+          this.compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
+          this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
+          this.compressor.release.setValueAtTime(0.12, this.ctx.currentTime);
+
+          this.masterGain = this.ctx.createGain();
+          this.masterGain.gain.setValueAtTime(1.0, this.ctx.currentTime);
+
+          this.compressor.connect(this.masterGain);
+          this.masterGain.connect(this.ctx.destination);
+        }
+        if (this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+        const buffer = this.ctx.createBuffer(1, 1, 22050);
+        const source = this.ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(this.ctx.destination);
+        source.start(0);
+
+        if (this.hasSpeech) {
+          window.speechSynthesis.cancel();
+          const warmup = new SpeechSynthesisUtterance('');
+          warmup.lang = 'en-US';
+          warmup.volume = 0;
+          window.speechSynthesis.speak(warmup);
+        }
+      }
+
+      speakTenSecondsLeft() {
+        if (!this.enabled || !this.hasSpeech) return;
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance('Ten seconds left');
+          utter.lang = 'en-US';
+          utter.rate = 1.05;
+          utter.pitch = 1.0;
+          utter.volume = 1.0;
+          window.speechSynthesis.speak(utter);
+        } catch (err) {
+          console.warn('음성 안내 재생 실패:', err);
+        }
+      }
+
+      stopSpeech() {
+        if (this.hasSpeech) {
+          window.speechSynthesis.cancel();
+        }
+      }
+
+      tone(freq = 1000, duration = 0.12, type = 'square', gainPeak = 0.65, startDelay = 0, withHarmonic = true) {
+        if (!this.enabled || !this.ctx || !this.compressor) return;
+        const now = this.ctx.currentTime + startDelay;
+
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(gainPeak, now + 0.006);
+        gain.gain.setValueAtTime(gainPeak, now + Math.max(0.01, duration - 0.02));
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        osc.connect(gain);
+        gain.connect(this.compressor);
+        osc.start(now);
+        osc.stop(now + duration + 0.01);
+
+        if (withHarmonic) {
+          const harmOsc = this.ctx.createOscillator();
+          const harmGain = this.ctx.createGain();
+          harmOsc.type = 'triangle';
+          harmOsc.frequency.setValueAtTime(freq * 2, now);
+
+          const harmPeak = gainPeak * 0.45;
+          harmGain.gain.setValueAtTime(0.001, now);
+          harmGain.gain.linearRampToValueAtTime(harmPeak, now + 0.006);
+          harmGain.gain.setValueAtTime(harmPeak, now + Math.max(0.01, duration - 0.02));
+          harmGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+          harmOsc.connect(harmGain);
+          harmGain.connect(this.compressor);
+          harmOsc.start(now);
+          harmOsc.stop(now + duration + 0.01);
+        }
+      }
+
+      playConstantBeat() {
+        this.tone(1046.50, 0.08, 'square', 0.72, 0, true);
+      }
+
+      playCountdown() {
+        this.tone(1108.73, 0.13, 'square', 0.72, 0, true);
+      }
+
+      playGo() {
+        this.tone(1174.66, 0.15, 'sawtooth', 0.85, 0, true);
+        this.tone(1567.98, 0.36, 'sawtooth', 0.92, 0.13, true);
+      }
+
+      playSwitch() {
+        this.tone(1046.50, 0.13, 'square', 0.78, 0, true);
+        this.tone(1396.91, 0.22, 'square', 0.84, 0.12, true);
+      }
+
+      playFinish() {
+        this.tone(1318.51, 0.15, 'sawtooth', 0.85, 0, true);
+        this.tone(1318.51, 0.15, 'sawtooth', 0.85, 0.18, true);
+        this.tone(1760.00, 0.45, 'sawtooth', 0.95, 0.36, true);
+      }
+    }
+
+    const sound = new SoundEngine();
+
+    /* ================= 2. Wake Lock ================= */
+    let wakeLock = null;
+    async function requestWakeLock() {
+      try {
+        if ('wakeLock' in navigator) {
+          wakeLock = await navigator.wakeLock.request('screen');
+        }
+      } catch (err) {
+        console.warn('WakeLock 지원 불가:', err);
+      }
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && timerState.running) {
+        requestWakeLock();
+      }
+    });
+
+    /* ================= 3. 설정 상태 및 직접 숫자 입력 UI ================= */
+    const config = {
+      mode: 'AMRAP',
+      amrapMin: 12,
+      emomRounds: 10,
+      emomIntervalSec: 60,
+      fortimeCapMin: 0,
+      onoffWorkSec: 40,
+      onoffRestSec: 20,
+      onoffRounds: 5,
+      ratioSubType: 'ROUND',
+      ratioRounds: 5,
+      ratioTimeCapMin: 0,
+      customRoutineRounds: 1,
+      customBlocks: [
+        { workSec: 40, restSec: 20, rounds: 3 },
+        { workSec: 30, restSec: 30, rounds: 3 }
+      ],
+      bpmValue: 120,
+      bpmDurationMin: 0
+    };
+
+    const modeDescriptions = {
+      AMRAP: '지정된 시간 동안 최대한 많은 라운드를 수행합니다. 화면을 터치해 라운드(+1)를 넘기면 이전 라운드 걸린 시간이 계속 표시됩니다.',
+      EMOM: '매 인터벌(기본 60초)마다 정해진 동작을 수행합니다. 라운드 전환 시 비프음이 울립니다.',
+      FORTIME: '정해진 운동을 가장 빠르게 완료합니다. 타임캡을 0으로 두면 제한 없이 카운트업되며, 완료 시 화면을 터치하세요.',
+      ONOFF: '운동과 휴식을 정해진 시간만큼 반복합니다. (타바타: 20초 운동 / 10초 휴식 / 8라운드)',
+      RATIO_ROUND: '정해진 라운드 수만큼 A(운동)한 시간만큼 B(휴식)합니다. 시간 제한(분)을 0보다 크게 두면 시간 종료 시 자동 종료됩니다.',
+      RATIO_FORTIME: '라운드 제한 없이 A(운동)↔B(휴식)를 반복하다가 목표 완료 시 [운동 완료]를 누르거나, 설정한 시간 제한 도달 시 종료됩니다.',
+      CUSTOM: '블록 전체를 지정한 루틴 라운드 수만큼 반복합니다. 운동 또는 휴식에 0초를 넣으면 해당 구간은 자동으로 넘어갑니다.',
+      BPM: '설정한 BPM에 맞춰 긴 막대기가 좌우로 왕복하며 일정한 비트음이 울립니다. 시간(분)을 0으로 두면 제한 없이 계속 진행됩니다.'
+    };
+
+    const inputsContainer = document.getElementById('dynamic-inputs');
+    const descEl = document.getElementById('mode-description');
+    const subTabsEl = document.getElementById('ratio-subtype-tabs');
+
+    function createNumberInput({ label, unit, value, min = 0, max = 999, step = 1, compact = false, onChange }) {
+      const wrap = document.createElement('div');
+      wrap.className = 'input-group';
+      wrap.innerHTML = `
+        <label>${label}</label>
+        <div class="num-input-box">
+          <input type="number" class="num-input" value="${value}" min="${min}" max="${max}" step="${step}" inputmode="numeric" />
+          <span class="unit-label">${unit}</span>
+        </div>
+      `;
+      const input = wrap.querySelector('input');
+      if (compact) {
+        input.style.fontSize = '1.15rem';
+      }
+      input.addEventListener('focus', () => input.select());
+      input.addEventListener('input', () => {
+        const parsed = parseInt(input.value, 10);
+        if (!Number.isNaN(parsed)) {
+          const clamped = Math.min(max, Math.max(min, parsed));
+          onChange(clamped);
+        }
+      });
+      input.addEventListener('blur', () => {
+        const parsed = parseInt(input.value, 10);
+        const finalVal = Number.isNaN(parsed) ? min : Math.min(max, Math.max(min, parsed));
+        input.value = finalVal;
+        onChange(finalVal);
+      });
+      return wrap;
+    }
+
+    function renderCustomBlocksEditor() {
+      const wrap = document.createElement('div');
+      wrap.style.display = 'flex';
+      wrap.style.flexDirection = 'column';
+      wrap.style.gap = '14px';
+
+      const topRow = document.createElement('div');
+      topRow.className = 'custom-top-row';
+      topRow.appendChild(createNumberInput({
+        label: '전체 루틴 반복 라운드 (블록 전체를 몇 바퀴 돌지)',
+        unit: '라운드',
+        value: config.customRoutineRounds,
+        min: 1,
+        max: 100,
+        onChange: v => { config.customRoutineRounds = v; }
+      }));
+      wrap.appendChild(topRow);
+
+      const listWrap = document.createElement('div');
+      listWrap.className = 'custom-blocks-list';
+
+      config.customBlocks.forEach((blk, idx) => {
+        const card = document.createElement('div');
+        card.className = 'custom-block-card';
+
+        const header = document.createElement('div');
+        header.className = 'block-header';
+        header.innerHTML = `
+          <span class="block-order-badge">#${idx + 1} 블록</span>
+          <div class="block-actions">
+            <button type="button" class="small-btn move-up">▲</button>
+            <button type="button" class="small-btn move-down">▼</button>
+            ${config.customBlocks.length > 1 ? '<button type="button" class="small-btn danger del-btn">삭제</button>' : ''}
+          </div>
+        `;
+
+        header.querySelector('.move-up').onclick = () => {
+          if (idx > 0) {
+            [config.customBlocks[idx - 1], config.customBlocks[idx]] = [config.customBlocks[idx], config.customBlocks[idx - 1]];
+            renderSetupInputs();
+          }
+        };
+        header.querySelector('.move-down').onclick = () => {
+          if (idx < config.customBlocks.length - 1) {
+            [config.customBlocks[idx + 1], config.customBlocks[idx]] = [config.customBlocks[idx], config.customBlocks[idx + 1]];
+            renderSetupInputs();
+          }
+        };
+        const delBtn = header.querySelector('.del-btn');
+        if (delBtn) {
+          delBtn.onclick = () => {
+            config.customBlocks.splice(idx, 1);
+            renderSetupInputs();
+          };
+        }
+
+        const fields = document.createElement('div');
+        fields.className = 'block-fields';
+
+        fields.appendChild(createNumberInput({
+          label: '운동 (0=스킵)', unit: '초', value: blk.workSec, min: 0, max: 600, compact: true,
+          onChange: v => { blk.workSec = v; }
+        }));
+        fields.appendChild(createNumberInput({
+          label: '휴식 (0=스킵)', unit: '초', value: blk.restSec, min: 0, max: 600, compact: true,
+          onChange: v => { blk.restSec = v; }
+        }));
+        fields.appendChild(createNumberInput({
+          label: '라운드', unit: '회', value: blk.rounds, min: 1, max: 100, compact: true,
+          onChange: v => { blk.rounds = v; }
+        }));
+
+        card.appendChild(header);
+        card.appendChild(fields);
+        listWrap.appendChild(card);
+      });
+
+      const addBtn = document.createElement('button');
+      addBtn.type = 'button';
+      addBtn.className = 'add-block-btn';
+      addBtn.textContent = `+ 루틴 블록 추가 (#${config.customBlocks.length + 1})`;
+      addBtn.onclick = () => {
+        config.customBlocks.push({
+          workSec: 30,
+          restSec: 15,
+          rounds: 3
+        });
+        renderSetupInputs();
+      };
+      listWrap.appendChild(addBtn);
+
+      wrap.appendChild(listWrap);
+      inputsContainer.appendChild(wrap);
+    }
+
+    function renderSetupInputs() {
+      inputsContainer.innerHTML = '';
+
+      if (config.mode === 'RATIO') {
+        subTabsEl.classList.remove('hidden');
+        descEl.textContent = config.ratioSubType === 'ROUND'
+          ? modeDescriptions.RATIO_ROUND
+          : modeDescriptions.RATIO_FORTIME;
+      } else {
+        subTabsEl.classList.add('hidden');
+        descEl.textContent = modeDescriptions[config.mode];
+      }
+
+      if (config.mode === 'CUSTOM') {
+        renderCustomBlocksEditor();
+        return;
+      }
+
+      const grid = document.createElement('div');
+      grid.className = 'input-grid';
+
+      if (config.mode === 'AMRAP') {
+        grid.appendChild(createNumberInput({
+          label: '총 운동 시간', unit: '분', value: config.amrapMin, min: 1, max: 180,
+          onChange: v => { config.amrapMin = v; }
+        }));
+      } else if (config.mode === 'EMOM') {
+        grid.appendChild(createNumberInput({
+          label: '총 라운드 수', unit: '라운드', value: config.emomRounds, min: 1, max: 120,
+          onChange: v => { config.emomRounds = v; }
+        }));
+        grid.appendChild(createNumberInput({
+          label: '라운드당 간격', unit: '초', value: config.emomIntervalSec, min: 5, max: 600,
+          onChange: v => { config.emomIntervalSec = v; }
+        }));
+      } else if (config.mode === 'FORTIME') {
+        grid.appendChild(createNumberInput({
+          label: '타임캡 (0 = 제한 없음)', unit: '분', value: config.fortimeCapMin, min: 0, max: 180,
+          onChange: v => { config.fortimeCapMin = v; }
+        }));
+      } else if (config.mode === 'ONOFF') {
+        grid.appendChild(createNumberInput({
+          label: '운동 시간', unit: '초', value: config.onoffWorkSec, min: 1, max: 600,
+          onChange: v => { config.onoffWorkSec = v; }
+        }));
+        grid.appendChild(createNumberInput({
+          label: '휴식 시간', unit: '초', value: config.onoffRestSec, min: 1, max: 600,
+          onChange: v => { config.onoffRestSec = v; }
+        }));
+        grid.appendChild(createNumberInput({
+          label: '라운드 수', unit: '라운드', value: config.onoffRounds, min: 1, max: 100,
+          onChange: v => { config.onoffRounds = v; }
+        }));
+      } else if (config.mode === 'RATIO') {
+        if (config.ratioSubType === 'ROUND') {
+          grid.appendChild(createNumberInput({
+            label: '총 라운드 수', unit: '라운드', value: config.ratioRounds, min: 1, max: 50,
+            onChange: v => { config.ratioRounds = v; }
+          }));
+        }
+        grid.appendChild(createNumberInput({
+          label: '시간 제한 (0 = 제한 없음)', unit: '분', value: config.ratioTimeCapMin, min: 0, max: 180,
+          onChange: v => { config.ratioTimeCapMin = v; }
+        }));
+      } else if (config.mode === 'BPM') {
+        grid.appendChild(createNumberInput({
+          label: 'BPM (분당 비트)', unit: 'BPM', value: config.bpmValue, min: 20, max: 300,
+          onChange: v => { config.bpmValue = v; }
+        }));
+        grid.appendChild(createNumberInput({
+          label: '운동 시간 (0 = 무제한)', unit: '분', value: config.bpmDurationMin, min: 0, max: 180,
+          onChange: v => { config.bpmDurationMin = v; }
+        }));
+      }
+
+      inputsContainer.appendChild(grid);
+    }
+
+    document.querySelectorAll('.mode-tab').forEach(tab => {
+      tab.onclick = () => {
+        document.querySelectorAll('.mode-tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        config.mode = tab.dataset.mode;
+        renderSetupInputs();
+      };
+    });
+
+    document.querySelectorAll('.sub-tab').forEach(tab => {
+      tab.onclick = () => {
+        document.querySelectorAll('.sub-tab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        config.ratioSubType = tab.dataset.subtype;
+        renderSetupInputs();
+      };
+    });
+
+    /* ================= 4. 타이머 엔진 ================= */
+    const timerState = {
+      running: false,
+      paused: false,
+      rafId: null,
+      sequence: [],
+      seqIndex: 0,
+      phaseStartTime: 0,
+      pausedElapsed: 0,
+      pauseStartedAt: 0,
+      lastBeepSec: null,
+      announcedTenSec: false,
+      amrapCount: 0,
+      amrapCurrentRoundStart: 0,
+      amrapLapTimes: [],
+      fortimePhase: 'PREP',
+      ratioPhase: 'PREP',
+      ratioCurrentRound: 1,
+      ratioTargetRestSec: 0,
+      ratioCurrentASec: 0,
+      ratioLogs: [],
+      ratioWorkoutStartTime: 0,
+      ratioTotalPausedSec: 0,
+      bpmPhase: 'PREP',
+      bpmLastBeatIdx: -1
+    };
+
+    function formatTime(totalSeconds) {
+      const sec = Math.max(0, Math.floor(totalSeconds));
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function triggerFlash() {
+      const flash = document.getElementById('flash');
+      flash.classList.add('active');
+      requestAnimationFrame(() => {
+        setTimeout(() => flash.classList.remove('active'), 30);
+      });
+    }
+
+    function setVisualPhase(phaseClass, badgeText) {
+      document.body.className = phaseClass;
+      document.getElementById('phase-badge').textContent = badgeText;
+    }
+
+    function handleCountdownAlerts(ceilSec) {
+      if (ceilSec === 10 && !timerState.announcedTenSec) {
+        timerState.announcedTenSec = true;
+        sound.speakTenSecondsLeft();
+      }
+      if (ceilSec <= 3 && ceilSec >= 1 && timerState.lastBeepSec !== ceilSec) {
+        timerState.lastBeepSec = ceilSec;
+        sound.playCountdown();
+      }
+    }
+
+    function renderAmrapLapsUI() {
+      const panel = document.getElementById('amrap-laps-panel');
+      const banner = document.getElementById('last-lap-banner');
+      const chips = document.getElementById('amrap-lap-chips');
+
+      if (timerState.amrapLapTimes.length === 0) {
+        panel.classList.remove('visible');
+        banner.classList.add('hidden');
+        chips.innerHTML = '';
+        return;
+      }
+
+      const last = timerState.amrapLapTimes[timerState.amrapLapTimes.length - 1];
+      banner.textContent = `직전 ${last.round}라운드: ${formatTime(last.sec)}`;
+      banner.classList.remove('hidden');
+
+      chips.innerHTML = timerState.amrapLapTimes
+        .map((item, idx) => {
+          const isLatest = idx === timerState.amrapLapTimes.length - 1;
+          return `<span class="lap-chip${isLatest ? ' latest' : ''}">R${item.round} ${formatTime(item.sec)}</span>`;
+        })
+        .join('');
+      panel.classList.add('visible');
+    }
+
+    function buildSequence() {
+      const seq = [{ type: 'PREP', duration: 10, round: 0, totalRounds: 0, label: '10초 후 시작' }];
+
+      if (config.mode === 'AMRAP') {
+        seq.push({
+          type: 'WORK',
+          duration: config.amrapMin * 60,
+          round: 1,
+          totalRounds: 1,
+          label: `AMRAP ${config.amrapMin}분`
+        });
+      } else if (config.mode === 'EMOM') {
+        for (let r = 1; r <= config.emomRounds; r++) {
+          seq.push({
+            type: 'WORK',
+            duration: config.emomIntervalSec,
+            round: r,
+            totalRounds: config.emomRounds,
+            label: `EMOM (${config.emomIntervalSec}초 간격)`
+          });
+        }
+      } else if (config.mode === 'ONOFF') {
+        for (let r = 1; r <= config.onoffRounds; r++) {
+          seq.push({
+            type: 'WORK',
+            duration: config.onoffWorkSec,
+            round: r,
+            totalRounds: config.onoffRounds,
+            label: '운동 구간'
+          });
+          if (r < config.onoffRounds) {
+            seq.push({
+              type: 'REST',
+              duration: config.onoffRestSec,
+              round: r,
+              totalRounds: config.onoffRounds,
+              label: '휴식 구간'
+            });
+          }
+        }
+      } else if (config.mode === 'CUSTOM') {
+        const routineRounds = Math.max(1, config.customRoutineRounds || 1);
+        for (let cycle = 1; cycle <= routineRounds; cycle++) {
+          config.customBlocks.forEach((blk, bIdx) => {
+            const blockNum = bIdx + 1;
+            const rounds = Math.max(1, blk.rounds || 1);
+            for (let r = 1; r <= rounds; r++) {
+              if (blk.workSec > 0) {
+                seq.push({
+                  type: 'WORK',
+                  duration: blk.workSec,
+                  round: r,
+                  totalRounds: rounds,
+                  blockNum,
+                  cycle,
+                  totalCycles: routineRounds,
+                  label: routineRounds > 1
+                    ? `${cycle}/${routineRounds}R · #${blockNum} 블록 · 운동 (${blk.workSec}초)`
+                    : `#${blockNum} 블록 · 운동 (${blk.workSec}초)`
+                });
+              }
+              if (blk.restSec > 0) {
+                seq.push({
+                  type: 'REST',
+                  duration: blk.restSec,
+                  round: r,
+                  totalRounds: rounds,
+                  blockNum,
+                  cycle,
+                  totalCycles: routineRounds,
+                  label: routineRounds > 1
+                    ? `${cycle}/${routineRounds}R · #${blockNum} 블록 · 휴식 (${blk.restSec}초)`
+                    : `#${blockNum} 블록 · 휴식 (${blk.restSec}초)`
+                });
+              }
+            }
+          });
+        }
+      }
+      return seq;
+    }
+
+    function getRatioRoundText() {
+      const capLabel = config.ratioTimeCapMin > 0 ? ` · CAP ${config.ratioTimeCapMin}분` : '';
+      const roundLabel = config.ratioSubType === 'ROUND'
+        ? `${timerState.ratioCurrentRound}/${config.ratioRounds}R`
+        : `SET ${timerState.ratioCurrentRound}`;
+      return `${roundLabel}${capLabel}`;
+    }
+
+    function startWorkout() {
+      if (config.mode === 'CUSTOM') {
+        const built = buildSequence();
+        if (built.length <= 1) {
+          alert('0초보다 큰 운동 또는 휴식 시간을 1개 이상 입력해 주세요.');
+          return;
+        }
+      }
+
+      sound.unlock();
+      requestWakeLock();
+
+      document.getElementById('setup-screen').style.display = 'none';
+      document.getElementById('timer-screen').style.display = 'flex';
+      document.getElementById('ratio-summary').classList.remove('visible');
+      document.getElementById('amrap-laps-panel').classList.remove('visible');
+      document.getElementById('last-lap-banner').classList.add('hidden');
+      document.getElementById('bpm-pendulum-wrap').classList.remove('visible');
+
+      const controlsBar = document.getElementById('controls-bar');
+      if (config.mode === 'RATIO' && config.ratioSubType === 'FORTIME') {
+        controlsBar.classList.add('has-finish');
+      } else {
+        controlsBar.classList.remove('has-finish');
+      }
+
+      timerState.running = true;
+      timerState.paused = false;
+      timerState.pausedElapsed = 0;
+      timerState.pauseStartedAt = 0;
+      timerState.lastBeepSec = null;
+      timerState.announcedTenSec = false;
+      timerState.amrapCount = 0;
+      timerState.amrapCurrentRoundStart = 0;
+      timerState.amrapLapTimes = [];
+      timerState.bpmPhase = 'PREP';
+      timerState.bpmLastBeatIdx = -1;
+      timerState.phaseStartTime = performance.now();
+      document.getElementById('pause-btn').textContent = '일시정지';
+      document.getElementById('tap-hint').classList.add('hidden');
+
+      if (config.mode === 'FORTIME') {
+        timerState.fortimePhase = 'PREP';
+        setVisualPhase('state-prep', 'READY');
+        document.getElementById('round-indicator').textContent =
+          config.fortimeCapMin > 0 ? `CAP ${config.fortimeCapMin}분` : 'NO CAP';
+        document.getElementById('sub-info').textContent = '10초 후 시작합니다';
+      } else if (config.mode === 'RATIO') {
+        timerState.ratioPhase = 'PREP';
+        timerState.ratioCurrentRound = 1;
+        timerState.ratioTargetRestSec = 0;
+        timerState.ratioCurrentASec = 0;
+        timerState.ratioLogs = [];
+        timerState.ratioWorkoutStartTime = 0;
+        timerState.ratioTotalPausedSec = 0;
+        setVisualPhase('state-prep', 'READY');
+        document.getElementById('round-indicator').textContent = getRatioRoundText();
+        document.getElementById('sub-info').textContent = '10초 후 A(운동) 시작';
+      } else if (config.mode === 'BPM') {
+        setVisualPhase('state-prep', 'READY');
+        document.getElementById('round-indicator').textContent = `${config.bpmValue} BPM`;
+        document.getElementById('sub-info').textContent = '10초 후 BPM 비트 시작';
+      } else {
+        timerState.sequence = buildSequence();
+        timerState.seqIndex = 0;
+        enterSequenceStep(0, false);
+      }
+
+      loop();
+    }
+
+    function formatCustomRoundIndicator(step) {
+      const cyclePrefix = step.totalCycles > 1 ? `${step.cycle}/${step.totalCycles}R · ` : '';
+      return `${cyclePrefix}#${step.blockNum} · ${step.round}/${step.totalRounds}`;
+    }
+
+    function enterSequenceStep(index, playTone = true) {
+      const step = timerState.sequence[index];
+      timerState.seqIndex = index;
+      timerState.phaseStartTime = performance.now();
+      timerState.pausedElapsed = 0;
+      timerState.lastBeepSec = null;
+      timerState.announcedTenSec = false;
+
+      if (playTone) {
+        triggerFlash();
+        if (step.type === 'WORK' && index === 1) sound.playGo();
+        else sound.playSwitch();
+      }
+
+      const tapHint = document.getElementById('tap-hint');
+      if (step.type === 'PREP') {
+        setVisualPhase('state-prep', 'READY');
+        document.getElementById('round-indicator').textContent = '';
+      } else if (step.type === 'WORK') {
+        setVisualPhase('state-work', step.blockNum ? `#${step.blockNum} WORK` : 'WORK');
+        if (config.mode === 'AMRAP') {
+          timerState.amrapCurrentRoundStart = performance.now();
+          document.getElementById('round-indicator').textContent = `${timerState.amrapCount} ROUNDS`;
+          tapHint.textContent = '화면을 터치해 라운드 +1 (랩타임 기록)';
+          tapHint.classList.remove('hidden');
+        } else if (config.mode === 'CUSTOM') {
+          document.getElementById('round-indicator').textContent = formatCustomRoundIndicator(step);
+        } else {
+          document.getElementById('round-indicator').textContent = `${step.round} / ${step.totalRounds}`;
+        }
+      } else if (step.type === 'REST') {
+        setVisualPhase('state-rest', step.blockNum ? `#${step.blockNum} REST` : 'REST');
+        if (config.mode === 'CUSTOM') {
+          document.getElementById('round-indicator').textContent = formatCustomRoundIndicator(step);
+        } else {
+          document.getElementById('round-indicator').textContent = `${step.round} / ${step.totalRounds}`;
+        }
+      }
+      document.getElementById('sub-info').textContent = step.label;
+    }
+
+    function finishWorkout(customMessage = null) {
+      timerState.running = false;
+      cancelAnimationFrame(timerState.rafId);
+      sound.stopSpeech();
+      document.getElementById('bpm-pendulum-wrap').classList.remove('visible');
+      triggerFlash();
+      sound.playFinish();
+      setVisualPhase('state-done', 'FINISH');
+      document.getElementById('tap-hint').classList.add('hidden');
+      document.getElementById('controls-bar').classList.remove('has-finish');
+
+      if (config.mode !== 'RATIO') {
+        if (customMessage) {
+          document.getElementById('sub-info').textContent = customMessage;
+        } else {
+          document.getElementById('main-time').textContent = '00:00';
+          document.getElementById('sub-info').textContent =
+            config.mode === 'AMRAP'
+              ? `최종 기록: ${timerState.amrapCount} 라운드 완료!`
+              : '수고하셨습니다!';
+        }
+      }
+    }
+
+    function finalizeRatioCurrentPartialIfAny() {
+      const currentElapsed = timerState.paused
+        ? timerState.pausedElapsed / 1000
+        : (performance.now() - timerState.phaseStartTime) / 1000;
+
+      if (timerState.ratioPhase === 'WORK_A') {
+        const aSec = Math.max(1, Math.round(currentElapsed));
+        timerState.ratioLogs.push({
+          round: timerState.ratioCurrentRound,
+          aSec,
+          bSec: 0
+        });
+      } else if (timerState.ratioPhase === 'REST_B') {
+        const actualBSec = Math.max(0, Math.round(currentElapsed));
+        timerState.ratioLogs.push({
+          round: timerState.ratioCurrentRound,
+          aSec: timerState.ratioCurrentASec,
+          bSec: actualBSec
+        });
+      }
+    }
+
+    function showRatioSummary(capReached = false) {
+      const totalASec = timerState.ratioLogs.reduce((acc, r) => acc + r.aSec, 0);
+      const totalBSec = timerState.ratioLogs.reduce((acc, r) => acc + r.bSec, 0);
+      const totalSec = totalASec + totalBSec;
+
+      document.getElementById('main-time').textContent = formatTime(totalSec);
+      const modeLabel = config.ratioSubType === 'ROUND' ? '라운드' : 'For Time';
+      document.getElementById('sub-info').textContent = capReached
+        ? `시간 제한 도달 · 1:1 ${modeLabel} 종료 (${timerState.ratioLogs.length}세트)`
+        : `1:1 ${modeLabel} 완료 (${timerState.ratioLogs.length}세트)`;
+
+      document.getElementById('sum-total').textContent = formatTime(totalSec);
+      document.getElementById('sum-a').textContent = formatTime(totalASec);
+      document.getElementById('sum-b').textContent = formatTime(totalBSec);
+
+      const logsEl = document.getElementById('ratio-round-logs');
+      logsEl.innerHTML = timerState.ratioLogs
+        .map(r => `
+          <div class="round-log-row">
+            <span>#${r.round} 세트</span>
+            <span>A: ${formatTime(r.aSec)} · B: ${formatTime(r.bSec)}</span>
+          </div>
+        `)
+        .join('');
+
+      document.getElementById('ratio-summary').classList.add('visible');
+    }
+
+    function loop() {
+      if (!timerState.running) return;
+      if (!timerState.paused) {
+        const now = performance.now();
+        const elapsedSec = (now - timerState.phaseStartTime) / 1000;
+
+        if (config.mode === 'FORTIME') {
+          updateForTimeMode(elapsedSec);
+        } else if (config.mode === 'RATIO') {
+          updateRatioMode(elapsedSec, now);
+        } else if (config.mode === 'BPM') {
+          updateBpmMode(elapsedSec);
+        } else {
+          updateSequenceMode(elapsedSec);
+        }
+      }
+      timerState.rafId = requestAnimationFrame(loop);
+    }
+
+    function updateBpmPendulumPosition(beatPhase) {
+      const bar = document.getElementById('bpm-bar');
+      const isForward = Math.floor(beatPhase) % 2 === 0;
+      const t = beatPhase - Math.floor(beatPhase);
+      const eased = 0.5 - 0.5 * Math.cos(Math.PI * t);
+      const normX = isForward ? eased : 1 - eased;
+      const leftPct = 14 + normX * 72;
+      bar.style.left = `${leftPct.toFixed(2)}%`;
+    }
+
+    function updateBpmMode(elapsedSec) {
+      if (timerState.bpmPhase === 'PREP') {
+        const remaining = 10 - elapsedSec;
+        if (remaining <= 0) {
+          timerState.bpmPhase = 'WORK';
+          timerState.phaseStartTime = performance.now();
+          timerState.bpmLastBeatIdx = 0;
+          timerState.announcedTenSec = false;
+          sound.playConstantBeat();
+          setVisualPhase('state-work', 'BPM');
+          document.getElementById('round-indicator').textContent = `${config.bpmValue} BPM`;
+          document.getElementById('bpm-pendulum-wrap').classList.add('visible');
+          updateBpmPendulumPosition(0);
+          document.getElementById('main-time').textContent = '00:00';
+          document.getElementById('sub-info').textContent =
+            config.bpmDurationMin > 0 ? `${config.bpmDurationMin}분 진행 중` : '무제한 진행 중';
+          return;
+        }
+        const ceilSec = Math.ceil(remaining);
+        document.getElementById('main-time').textContent = formatTime(ceilSec);
+        if (ceilSec <= 3 && ceilSec >= 1 && timerState.lastBeepSec !== ceilSec) {
+          timerState.lastBeepSec = ceilSec;
+          sound.playCountdown();
+        }
+        return;
+      }
+
+      if (timerState.bpmPhase === 'WORK') {
+        const beatIntervalSec = 60 / Math.max(20, config.bpmValue);
+        const beatProgress = elapsedSec / beatIntervalSec;
+        const beatIdx = Math.floor(beatProgress);
+
+        updateBpmPendulumPosition(beatProgress);
+
+        if (beatIdx > timerState.bpmLastBeatIdx) {
+          timerState.bpmLastBeatIdx = beatIdx;
+          sound.playConstantBeat();
+        }
+
+        if (config.bpmDurationMin > 0) {
+          const totalSec = config.bpmDurationMin * 60;
+          const remSec = totalSec - elapsedSec;
+          const ceilRem = Math.ceil(remSec);
+          if (ceilRem === 10 && !timerState.announcedTenSec) {
+            timerState.announcedTenSec = true;
+            sound.speakTenSecondsLeft();
+          }
+          document.getElementById('main-time').textContent = formatTime(ceilRem);
+          if (remSec <= 0) {
+            timerState.bpmPhase = 'DONE';
+            document.getElementById('main-time').textContent = '00:00';
+            finishWorkout(`${config.bpmValue} BPM 완료!`);
+          }
+        } else {
+          document.getElementById('main-time').textContent = formatTime(elapsedSec);
+        }
+      }
+    }
+
+    function updateSequenceMode(elapsedSec) {
+      const step = timerState.sequence[timerState.seqIndex];
+      const remaining = step.duration - elapsedSec;
+
+      if (remaining <= 0) {
+        if (timerState.seqIndex + 1 < timerState.sequence.length) {
+          enterSequenceStep(timerState.seqIndex + 1, true);
+        } else {
+          finishWorkout();
+        }
+        return;
+      }
+
+      const ceilSec = Math.ceil(remaining);
+      document.getElementById('main-time').textContent = formatTime(ceilSec);
+      handleCountdownAlerts(ceilSec);
+    }
+
+    function updateForTimeMode(elapsedSec) {
+      if (timerState.fortimePhase === 'PREP') {
+        const remaining = 10 - elapsedSec;
+        if (remaining <= 0) {
+          timerState.fortimePhase = 'WORK';
+          timerState.phaseStartTime = performance.now();
+          timerState.lastBeepSec = null;
+          timerState.announcedTenSec = false;
+          triggerFlash();
+          sound.playGo();
+          setVisualPhase('state-work', 'FOR TIME');
+          document.getElementById('sub-info').textContent =
+            config.fortimeCapMin > 0 ? `타임캡 ${config.fortimeCapMin}분` : '카운트업 진행 중';
+          const hint = document.getElementById('tap-hint');
+          hint.textContent = '운동 완료 시 화면을 터치해 기록 확정';
+          hint.classList.remove('hidden');
+          return;
+        }
+        const ceilSec = Math.ceil(remaining);
+        document.getElementById('main-time').textContent = formatTime(ceilSec);
+        if (ceilSec <= 3 && ceilSec >= 1 && timerState.lastBeepSec !== ceilSec) {
+          timerState.lastBeepSec = ceilSec;
+          sound.playCountdown();
+        }
+      } else if (timerState.fortimePhase === 'WORK') {
+        document.getElementById('main-time').textContent = formatTime(elapsedSec);
+
+        if (config.fortimeCapMin > 0) {
+          const capSec = config.fortimeCapMin * 60;
+          const remCap = capSec - elapsedSec;
+          const ceilRem = Math.ceil(remCap);
+          handleCountdownAlerts(ceilRem);
+          if (remCap <= 0) {
+            timerState.fortimePhase = 'DONE';
+            document.getElementById('main-time').textContent = formatTime(capSec);
+            finishWorkout(`타임캡(${config.fortimeCapMin}분) 도달!`);
+          }
+        }
+      }
+    }
+
+    function enterRatioWorkPhase() {
+      timerState.ratioPhase = 'WORK_A';
+      timerState.phaseStartTime = performance.now();
+      timerState.pausedElapsed = 0;
+      timerState.lastBeepSec = null;
+      timerState.announcedTenSec = false;
+      triggerFlash();
+      sound.playGo();
+      setVisualPhase('state-work', 'A : WORK');
+      document.getElementById('round-indicator').textContent = getRatioRoundText();
+      document.getElementById('sub-info').textContent = 'A(운동) 중 · 끝나면 화면 터치 (1:1 휴식)';
+      const tapHint = document.getElementById('tap-hint');
+      tapHint.textContent = 'A 종료 시 화면 터치 → B(휴식) 시작';
+      tapHint.classList.remove('hidden');
+    }
+
+    function updateRatioMode(elapsedSec, now) {
+      document.getElementById('round-indicator').textContent = getRatioRoundText();
+
+      if (timerState.ratioPhase === 'PREP') {
+        const remaining = 10 - elapsedSec;
+        if (remaining <= 0) {
+          timerState.ratioWorkoutStartTime = performance.now();
+          enterRatioWorkPhase();
+          return;
+        }
+        const ceilSec = Math.ceil(remaining);
+        document.getElementById('main-time').textContent = formatTime(ceilSec);
+        if (ceilSec <= 3 && ceilSec >= 1 && timerState.lastBeepSec !== ceilSec) {
+          timerState.lastBeepSec = ceilSec;
+          sound.playCountdown();
+        }
+        return;
+      }
+
+      if (config.ratioTimeCapMin > 0 && timerState.ratioWorkoutStartTime > 0) {
+        const totalCapSec = config.ratioTimeCapMin * 60;
+        const totalElapsed = (now - timerState.ratioWorkoutStartTime) / 1000 - timerState.ratioTotalPausedSec;
+        const remTotal = totalCapSec - totalElapsed;
+        const ceilTotalRem = Math.ceil(remTotal);
+
+        if (ceilTotalRem === 10 && !timerState.announcedTenSec && timerState.ratioPhase === 'WORK_A') {
+          timerState.announcedTenSec = true;
+          sound.speakTenSecondsLeft();
+        }
+
+        if (remTotal <= 0) {
+          finalizeRatioCurrentPartialIfAny();
+          timerState.ratioPhase = 'DONE';
+          finishWorkout();
+          showRatioSummary(true);
+          return;
+        }
+      }
+
+      if (timerState.ratioPhase === 'WORK_A') {
+        document.getElementById('main-time').textContent = formatTime(elapsedSec);
+      } else if (timerState.ratioPhase === 'REST_B') {
+        const remaining = timerState.ratioTargetRestSec - elapsedSec;
+        if (remaining <= 0) {
+          timerState.ratioLogs.push({
+            round: timerState.ratioCurrentRound,
+            aSec: timerState.ratioCurrentASec,
+            bSec: timerState.ratioTargetRestSec
+          });
+
+          if (config.ratioSubType === 'ROUND' && timerState.ratioCurrentRound >= config.ratioRounds) {
+            timerState.ratioPhase = 'DONE';
+            finishWorkout();
+            showRatioSummary(false);
+            return;
+          }
+
+          timerState.ratioCurrentRound += 1;
+          enterRatioWorkPhase();
+          return;
+        }
+        const ceilSec = Math.ceil(remaining);
+        document.getElementById('main-time').textContent = formatTime(ceilSec);
+        handleCountdownAlerts(ceilSec);
+      }
+    }
+
+    /* ================= 5. 사용자 인터랙션 ================= */
+    document.getElementById('clock-zone').onclick = () => {
+      if (!timerState.running || timerState.paused) return;
+
+      if (config.mode === 'AMRAP') {
+        const step = timerState.sequence[timerState.seqIndex];
+        if (step && step.type === 'WORK') {
+          const now = performance.now();
+          const lapSec = Math.max(1, Math.round((now - timerState.amrapCurrentRoundStart) / 1000));
+          timerState.amrapCount += 1;
+          timerState.amrapLapTimes.push({
+            round: timerState.amrapCount,
+            sec: lapSec
+          });
+          timerState.amrapCurrentRoundStart = now;
+
+          document.getElementById('round-indicator').textContent = `${timerState.amrapCount} ROUNDS`;
+          renderAmrapLapsUI();
+          sound.tone(1318.51, 0.09, 'square', 0.65, 0, true);
+        }
+      } else if (config.mode === 'FORTIME' && timerState.fortimePhase === 'WORK') {
+        const finalSec = (performance.now() - timerState.phaseStartTime) / 1000;
+        timerState.fortimePhase = 'DONE';
+        document.getElementById('main-time').textContent = formatTime(finalSec);
+        finishWorkout(`완료 기록: ${formatTime(finalSec)}`);
+      } else if (config.mode === 'RATIO' && timerState.ratioPhase === 'WORK_A') {
+        const aSec = Math.max(1, Math.round((performance.now() - timerState.phaseStartTime) / 1000));
+        const bSec = aSec;
+
+        timerState.ratioCurrentASec = aSec;
+        timerState.ratioTargetRestSec = bSec;
+        timerState.ratioPhase = 'REST_B';
+        timerState.phaseStartTime = performance.now();
+        timerState.lastBeepSec = null;
+        timerState.announcedTenSec = false;
+
+        triggerFlash();
+        sound.playSwitch();
+        setVisualPhase('state-rest', 'B : REST');
+        document.getElementById('sub-info').textContent =
+          `A ${formatTime(aSec)} 완료 → B 휴식 ${formatTime(bSec)} (1:1)`;
+        document.getElementById('tap-hint').classList.add('hidden');
+      }
+    };
+
+    document.getElementById('finish-early-btn').onclick = () => {
+      if (!timerState.running || config.mode !== 'RATIO' || config.ratioSubType !== 'FORTIME') return;
+      finalizeRatioCurrentPartialIfAny();
+      timerState.ratioPhase = 'DONE';
+      finishWorkout();
+      showRatioSummary(false);
+    };
+
+    document.getElementById('pause-btn').onclick = () => {
+      if (!timerState.running) return;
+      const btn = document.getElementById('pause-btn');
+      const now = performance.now();
+
+      if (!timerState.paused) {
+        timerState.paused = true;
+        timerState.pauseStartedAt = now;
+        sound.stopSpeech();
+        timerState.pausedElapsed = now - timerState.phaseStartTime;
+        btn.textContent = '재개';
+      } else {
+        const pausedDurationSec = timerState.pauseStartedAt > 0 ? (now - timerState.pauseStartedAt) / 1000 : 0;
+        timerState.paused = false;
+        timerState.phaseStartTime = now - timerState.pausedElapsed;
+        if (config.mode === 'AMRAP' && timerState.amrapCurrentRoundStart > 0) {
+          timerState.amrapCurrentRoundStart += pausedDurationSec * 1000;
+        }
+        if (config.mode === 'RATIO' && timerState.ratioWorkoutStartTime > 0) {
+          timerState.ratioTotalPausedSec += pausedDurationSec;
+        }
+        timerState.pauseStartedAt = 0;
+        btn.textContent = '일시정지';
+      }
+    };
+
+    const resetBtn = document.getElementById('reset-btn');
+    const resetBar = document.getElementById('reset-progress');
+    let resetHoldTimer = null;
+
+    function startResetHold(e) {
+      e.preventDefault();
+      resetBar.style.transition = 'width 0.8s linear';
+      resetBar.style.width = '100%';
+      resetHoldTimer = setTimeout(() => {
+        resetWorkout();
+      }, 800);
+    }
+
+    function cancelResetHold() {
+      clearTimeout(resetHoldTimer);
+      resetBar.style.transition = 'none';
+      resetBar.style.width = '0%';
+    }
+
+    function resetWorkout() {
+      cancelResetHold();
+      sound.stopSpeech();
+      timerState.running = false;
+      timerState.paused = false;
+      cancelAnimationFrame(timerState.rafId);
+      document.body.className = '';
+      document.getElementById('ratio-summary').classList.remove('visible');
+      document.getElementById('amrap-laps-panel').classList.remove('visible');
+      document.getElementById('last-lap-banner').classList.add('hidden');
+      document.getElementById('bpm-pendulum-wrap').classList.remove('visible');
+      document.getElementById('controls-bar').classList.remove('has-finish');
+      document.getElementById('timer-screen').style.display = 'none';
+      document.getElementById('setup-screen').style.display = 'flex';
+    }
+
+    resetBtn.addEventListener('mousedown', startResetHold);
+    resetBtn.addEventListener('touchstart', startResetHold);
+    resetBtn.addEventListener('mouseup', cancelResetHold);
+    resetBtn.addEventListener('mouseleave', cancelResetHold);
+    resetBtn.addEventListener('touchend', cancelResetHold);
+
+    document.getElementById('sound-toggle').onclick = (e) => {
+      sound.enabled = !sound.enabled;
+      e.target.textContent = sound.enabled ? '소리: ON' : '소리: OFF';
+      if (!sound.enabled) {
+        sound.stopSpeech();
+      } else {
+        sound.unlock();
+      }
+    };
+
+    document.getElementById('fullscreen-btn').onclick = () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      } else {
+        document.exitFullscreen?.();
+      }
+    };
+
+    document.getElementById('start-workout-btn').onclick = startWorkout;
+
+    renderSetupInputs();
+  </script>
+</body>
+</html>
